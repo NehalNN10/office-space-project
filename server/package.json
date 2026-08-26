@@ -11,7 +11,9 @@
     "@colyseus/tools": "^0.15.0",
     "colyseus": "^0.15.0",
     "cors": "^2.8.6",
-    "express": "^4.19.2"
+    "dotenv": "^17.4.2",
+    "express": "^4.19.2",
+    "livekit-server-sdk": "^2.18.0"
   },
   "devDependencies": {
     "@types/cors": "^2.8.19",
