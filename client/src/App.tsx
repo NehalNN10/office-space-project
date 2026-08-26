@@ -1,10 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { LiveKitRoom, RoomAudioRenderer } from '@livekit/components-react';
+import { LiveKitRoom, RoomAudioRenderer, ControlBar } from '@livekit/components-react';
+import '@livekit/components-styles';
 import Game from './Game';
 
 function App() {
   const [currentZone, setCurrentZone] = useState<string | null>(null);
   const [token, setToken] = useState<string>('');
+  const [userId] = useState(`Player_${Math.floor(Math.random() * 10000)}`);
 
   // Whenever the zone changes, fetch a new VIP pass from our backend
   useEffect(() => {
@@ -12,7 +14,7 @@ function App() {
 
     const fetchToken = async () => {
       try {
-        const res = await fetch(`http://localhost:2567/getToken?room=${currentZone}&username=Player`);
+        const res = await fetch(`http://localhost:2567/getToken?room=${currentZone}&username=${userId}`);
         const data = await res.json();
         setToken(data.token);
       } catch (e) {
@@ -45,6 +47,8 @@ function App() {
         >
           {/* This component actually plays the audio from other people */}
           <RoomAudioRenderer />
+
+          <ControlBar variation="minimal" />
         </LiveKitRoom>
       )}
     </div>

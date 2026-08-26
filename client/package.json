@@ -10,7 +10,8 @@
   },
   "dependencies": {
     "@livekit/components-react": "^2.9.24",
-    "@rolldown/binding-linux-arm64-gnu": "^1.2.5",
+    "@livekit/components-styles": "^1.2.0",
+    "@rolldown/binding-linux-arm64-gnu": "^1.2.6",
     "colyseus.js": "^0.15.0",
     "livekit-client": "^2.22.0",
     "phaser": "^3.80.1",
