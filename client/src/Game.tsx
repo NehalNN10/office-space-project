@@ -2,7 +2,13 @@ import React, { useEffect, useRef } from 'react';
 import Phaser from 'phaser';
 import { Client } from 'colyseus.js';
 
-const Game: React.FC = () => {
+// 1. Add the prop interface
+interface GameProps {
+  onZoneChange: (zone: string) => void;
+}
+
+// 2. Accept the prop
+const Game: React.FC<GameProps> = ({ onZoneChange }) => {
   const gameRef = useRef<HTMLDivElement>(null);
   const phaserGame = useRef<Phaser.Game | null>(null);
 
@@ -67,9 +73,17 @@ const Game: React.FC = () => {
                 this.physics.add.collider(this.myPlayer, walls);
               }
 
-              // 3. Listen for movement
+              let lastZone = "";
+              
               player.onChange(() => {
-                if (!isMe && this.playerSprites[sessionId]) {
+                if (isMe) {
+                  // If our zone changed, tell React!
+                  if (player.currentZone && player.currentZone !== lastZone) {
+                    lastZone = player.currentZone;
+                    onZoneChange(player.currentZone);
+                  }
+                } else if (this.playerSprites[sessionId]) {
+                  // Move other players
                   this.playerSprites[sessionId].x = player.x;
                   this.playerSprites[sessionId].y = player.y;
                 }
