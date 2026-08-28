@@ -39,7 +39,7 @@ function App() {
       {/* The LiveKit Audio Engine */}
       {token && (
         <LiveKitRoom
-          serverUrl={import.meta.env.LIVEKIT_URL}
+          serverUrl={(import.meta as ImportMeta & { env: { VITE_LIVEKIT_URL: string } }).env.VITE_LIVEKIT_URL}
           token={token}
           connect={true}
           audio={true}

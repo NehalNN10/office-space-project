@@ -10,7 +10,7 @@ services:
       - ./server:/app
       - /app/node_modules
     env_file:
-      - .env
+      - ./server/.env
     environment:
       - PORT=2567
       - NODE_ENV=development
@@ -25,6 +25,8 @@ services:
     volumes:
       - ./client:/app
       - /app/node_modules
+    env_file:
+      - ./client/.env
     environment:
       - VITE_SERVER_URL=ws://localhost:2567
     depends_on:
