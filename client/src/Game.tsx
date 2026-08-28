@@ -2,13 +2,13 @@ import React, { useEffect, useRef } from 'react';
 import Phaser from 'phaser';
 import { Client } from 'colyseus.js';
 
-// 1. Add the prop interface
+// 1. Update the prop interface to include onPodChange
 interface GameProps {
   onZoneChange: (zone: string) => void;
+  onPodChange: (isInside: boolean) => void;
 }
 
-// 2. Accept the prop
-const Game: React.FC<GameProps> = ({ onZoneChange }) => {
+const Game: React.FC<GameProps> = ({ onZoneChange, onPodChange }) => {
   const gameRef = useRef<HTMLDivElement>(null);
   const phaserGame = useRef<Phaser.Game | null>(null);
 
@@ -20,45 +20,45 @@ const Game: React.FC<GameProps> = ({ onZoneChange }) => {
       width: 800,
       height: 600,
       parent: gameRef.current,
-      backgroundColor: '#2d2d2d', // Dark gray background so we know the canvas is alive
+      backgroundColor: '#2d2d2d',
       physics: { default: 'arcade' },
       scene: {
         create: async function () {
-          // 1. Prove Phaser is rendering
           this.add.text(10, 10, 'Booting Phaser...', { color: '#00ff00' });
 
+          // Hardcoded string to guarantee the WebSocket doesn't receive an [object Object]
           this.client = new Client('ws://localhost:2567');
           this.playerSprites = {};
 
-          // --- BUILD THE WALLS ---
-          // We create a "static group". Static means physics affect them, but they cannot be pushed or moved.
           const walls = this.physics.add.staticGroup();
-          
-          // Draw a top wall and a bottom wall, leaving a gap in the middle for a door
           const topWall = this.add.rectangle(400, 100, 20, 200, 0x555555);
-          this.physics.add.existing(topWall, true); // 'true' makes it an immovable static body
+          this.physics.add.existing(topWall, true);
           walls.add(topWall);
-
           const bottomWall = this.add.rectangle(400, 500, 20, 200, 0x555555);
           this.physics.add.existing(bottomWall, true);
           walls.add(bottomWall);
+
+          // --- NEW: THE MEETING POD VISUALS ---
+          // Draw a yellow square on the floor in the left room (Meeting Room zone)
+          this.meetingPod = this.add.rectangle(200, 300, 150, 150, 0xffff00, 0.3); // Yellow, 30% opacity
+          this.physics.add.existing(this.meetingPod, true); // Make it a static body so we can detect it
+          
+          // Add a floating text label
+          this.add.text(125, 200, '📍 Meeting Pod\nWalk here & press E', { color: '#00ff00', align: 'center' });
+
+          // Track if we are currently inside the pod to prevent spamming React with updates
+          this.wasInPod = false;
 
           try {
             this.room = await this.client.joinOrCreate('office');
             this.add.text(10, 30, '✅ Connected to Colyseus!', { color: '#00ff00' });
 
-            // 2. Listen for players joining
             this.room.state.players.onAdd((player: any, sessionId: string) => {
-              console.log("Player state synced:", sessionId);
-              
               const isMe = sessionId === this.room.sessionId;
-              const color = isMe ? 0x00a8ff : 0xe84118; // Bright Blue : Bright Red
-              
-              // Ensure we have starting coordinates
+              const color = isMe ? 0x00a8ff : 0xe84118;
               const startX = player.x || 400;
               const startY = player.y || 300;
 
-              // Draw the box larger (40x40) to be easily visible
               const sprite = this.add.rectangle(startX, startY, 40, 40, color);
               this.physics.add.existing(sprite);
               this.playerSprites[sessionId] = sprite;
@@ -67,30 +67,23 @@ const Game: React.FC<GameProps> = ({ onZoneChange }) => {
                 this.myPlayer = sprite;
                 this.cursors = this.input.keyboard.createCursorKeys();
                 this.add.text(10, 50, '🎮 You are the BLUE box.', { color: '#00a8ff' });
-
-                // --- ENABLE COLLISION ---
-                // This tells Phaser: "Do not let myPlayer pass through anything in the 'walls' group"
                 this.physics.add.collider(this.myPlayer, walls);
               }
 
               let lastZone = "";
-              
               player.onChange(() => {
                 if (isMe) {
-                  // If our zone changed, tell React!
                   if (player.currentZone && player.currentZone !== lastZone) {
                     lastZone = player.currentZone;
                     onZoneChange(player.currentZone);
                   }
                 } else if (this.playerSprites[sessionId]) {
-                  // Move other players
                   this.playerSprites[sessionId].x = player.x;
                   this.playerSprites[sessionId].y = player.y;
                 }
               });
             });
 
-            // 4. Cleanup when someone leaves
             this.room.state.players.onRemove((player: any, sessionId: string) => {
               if (this.playerSprites[sessionId]) {
                 this.playerSprites[sessionId].destroy();
@@ -100,7 +93,6 @@ const Game: React.FC<GameProps> = ({ onZoneChange }) => {
 
           } catch (e) {
             console.error(e);
-            this.add.text(10, 30, '❌ Connection Failed. Check console.', { color: '#ff0000' });
           }
         },
         update: function () {
@@ -119,6 +111,22 @@ const Game: React.FC<GameProps> = ({ onZoneChange }) => {
 
           if (moved) {
             this.room.send('move', { x: this.myPlayer.x, y: this.myPlayer.y });
+          }
+
+          // --- NEW: POD OVERLAP DETECTION ---
+          // Check if the player's box overlaps with the yellow meeting pod box
+          const isOverlapping = Phaser.Geom.Intersects.RectangleToRectangle(
+            this.myPlayer.getBounds(),
+            this.meetingPod.getBounds()
+          );
+
+          // Only tell React if the state actually changed (entered or exited the square)
+          if (isOverlapping && !this.wasInPod) {
+            this.wasInPod = true;
+            onPodChange(true); // Tell React we stepped ON the pod
+          } else if (!isOverlapping && this.wasInPod) {
+            this.wasInPod = false;
+            onPodChange(false); // Tell React we stepped OFF the pod
           }
         }
       }
