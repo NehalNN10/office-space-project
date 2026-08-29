@@ -1,16 +1,28 @@
 {
+  "orientation": "orthogonal",
+  "type": "map",
+  "version": "1.10",
+  "width": 25,
+  "height": 19,
+  "tilewidth": 32,
+  "tileheight": 32,
   "width": 25,
   "height": 19,
   "tilewidth": 32,
   "tileheight": 32,
   "tilesets": [
     {
+      "columns": 2,
       "firstgid": 1,
-      "name": "office-tiles",
-      "tilewidth": 32,
-      "tileheight": 32,
+      "image": "tiles",
+      "imageheight": 32,
       "imagewidth": 64,
-      "imageheight": 32
+      "margin": 0,
+      "name": "office-tiles",
+      "spacing": 0,
+      "tilecount": 2,
+      "tileheight": 32,
+      "tilewidth": 32
     }
   ],
   "layers": [
@@ -50,6 +62,14 @@
           "type": "google_meet",
           "x": 128,
           "y": 256,
+          "width": 128,
+          "height": 128
+        },
+        {
+          "name": "Company_Vault",
+          "type": "file_vault",
+          "x": 512,
+          "y": 128,
           "width": 128,
           "height": 128
         }
