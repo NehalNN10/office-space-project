@@ -14,6 +14,9 @@ function App() {
   const [meetUrl, setMeetUrl] = useState<string | null>(null);
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
 
+  const [inVault, setInVault] = useState<boolean>(false);
+  const [showIframe, setShowIframe] = useState<boolean>(false);
+
   // Audio Token Fetcher (Unchanged)
   useEffect(() => {
     if (!currentZone) return;
@@ -73,6 +76,17 @@ function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [inMeetingPod, meetUrl, isGenerating, createGoogleMeet]);
 
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      // If they press E while in the vault, toggle the iframe
+      if (event.key.toLowerCase() === 'e' && inVault) {
+        setShowIframe(prev => !prev);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [inVault]);
+
   return (
     <div style={{ position: 'relative' }}>
       {/* Audio UI (Unchanged) */}
@@ -101,10 +115,38 @@ function App() {
         </div>
       )}
 
+      {inVault && !showIframe && (
+        <div style={{ position: 'absolute', top: 10, left: '50%', transform: 'translateX(-50%)', color: 'white', zIndex: 10, background: 'rgba(0,136,255,0.8)', padding: '15px', borderRadius: '8px', textAlign: 'center', border: '2px solid #ffffff' }}>
+          <p style={{margin: 0}}>📂 File Vault: Press <strong>'E'</strong> to open shared drive</p>
+        </div>
+      )}
+
+      {/* NEW: The Google Drive Iframe */}
+      {showIframe && (
+        <div style={{ position: 'absolute', top: '10%', left: '10%', width: '80%', height: '80%', zIndex: 20, background: 'white', borderRadius: '8px', overflow: 'hidden', boxShadow: '0 0 20px rgba(0,0,0,0.5)' }}>
+          
+          <div style={{ background: '#333', padding: '10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ color: 'white', fontWeight: 'bold' }}>Company Drive</span>
+            <button onClick={() => setShowIframe(false)} style={{ cursor: 'pointer', padding: '5px 10px' }}>Close (X)</button>
+          </div>
+          
+          <iframe 
+            src={`https://drive.google.com/embeddedfolderview?id=${import.meta.env.VITE_DRIVE_FOLDER_ID}#grid`}
+            width="100%" 
+            height="100%" 
+            frameBorder="0">
+          </iframe>
+        </div>
+      )}
+
       {/* Game Canvas (Now passing down the setInMeetingPod function) */}
       <Game 
         onZoneChange={(newZone) => setCurrentZone(newZone)} 
         onPodChange={(isInside) => setInMeetingPod(isInside)}
+        onVaultChange={(isInside) => {
+          setInVault(isInside);
+          if (!isInside) setShowIframe(false); // Auto-close if they walk away
+        }}
       />
 
       {/* LiveKit Engine (Unchanged) */}

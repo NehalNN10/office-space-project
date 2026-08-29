@@ -2,13 +2,13 @@ import React, { useEffect, useRef } from 'react';
 import Phaser from 'phaser';
 import { Client } from 'colyseus.js';
 
-// 1. Update the prop interface to include onPodChange
 interface GameProps {
   onZoneChange: (zone: string) => void;
   onPodChange: (isInside: boolean) => void;
+  onVaultChange: (isInside: boolean) => void; // <-- NEW
 }
 
-const Game: React.FC<GameProps> = ({ onZoneChange, onPodChange }) => {
+const Game: React.FC<GameProps> = ({ onZoneChange, onPodChange, onVaultChange }) => {
   const gameRef = useRef<HTMLDivElement>(null);
   const phaserGame = useRef<Phaser.Game | null>(null);
 
@@ -18,56 +18,98 @@ const Game: React.FC<GameProps> = ({ onZoneChange, onPodChange }) => {
     const config: Phaser.Types.Core.GameConfig = {
       type: Phaser.AUTO,
       width: 800,
-      height: 600,
+      height: 608, // 19 JSON rows * 32px
       parent: gameRef.current,
-      backgroundColor: '#2d2d2d',
       physics: { default: 'arcade' },
       scene: {
+        preload: function () {
+          this.load.tilemapTiledJSON('office_map', '/office-map.json');
+        },
         create: async function () {
-          this.add.text(10, 10, 'Booting Phaser...', { color: '#00ff00' });
+          const map = this.make.tilemap({ key: 'office_map' });
+          
+          // --- 1. THE BULLETPROOF RENDERER ---
+          // We read the JSON directly and draw physical shapes instead of textures.
+          this.wallsGroup = this.physics.add.staticGroup();
+          
+          const layer = map.layers[0]; 
+          layer.data.forEach((row: any) => {
+            row.forEach((tile: any) => {
+              const px = tile.pixelX + 16; // Find the exact center of the 32x32 tile
+              const py = tile.pixelY + 16; 
+              
+              if (tile.index === 1) {
+                // Draw Floor (Light Gray)
+                this.add.rectangle(px, py, 32, 32, 0xcccccc);
+              } else if (tile.index === 2) {
+                // Draw Wall (Slate Blue)
+                const wall = this.add.rectangle(px, py, 32, 32, 0x445566);
+                this.physics.add.existing(wall, true);
+                this.wallsGroup.add(wall); // Add it to our physical walls group
+              }
+            });
+          });
 
-          // Hardcoded string to guarantee the WebSocket doesn't receive an [object Object]
-          this.client = new Client('ws://localhost:2567');
+          // --- 2. RENDER INTERACTION ZONES ---
+          const interactionLayer = map.getObjectLayer('Interactions');
+          this.meetPodBoxes = [];
+          this.vaultBoxes = [];
+
+          interactionLayer?.objects.forEach((obj: any) => {
+            if (obj.type === 'google_meet') {
+              const trigger = this.add.rectangle(
+                obj.x + (obj.width / 2), 
+                obj.y + (obj.height / 2), 
+                obj.width, 
+                obj.height, 
+                0xffff00, 
+                0.3
+              );
+              this.physics.add.existing(trigger, true);
+              this.meetPodBoxes.push(trigger);
+              
+              this.add.text(obj.x, obj.y - 20, '📍 Meeting Pod', { color: '#000000', backgroundColor: '#00ff00', padding: { x: 4, y: 4 } });
+            } else if (obj.type === 'file_vault') {
+              // --- NEW: RENDER THE VAULT ZONE ---
+              const trigger = this.add.rectangle(
+                obj.x + (obj.width / 2), 
+                obj.y + (obj.height / 2), 
+                obj.width, 
+                obj.height, 
+                0x0088ff, // Blue box
+                0.3
+              );
+              this.physics.add.existing(trigger, true);
+              this.vaultBoxes.push(trigger);
+              
+              this.add.text(obj.x, obj.y - 20, '📂 File Vault', { color: '#ffffff', backgroundColor: '#0088ff', padding: { x: 4, y: 4 } });
+            }
+          });
+
+          this.wasInPod = false;
+          this.wasInVault = false;
+          this.colyseus = new Client('ws://localhost:2567');
           this.playerSprites = {};
 
-          const walls = this.physics.add.staticGroup();
-          const topWall = this.add.rectangle(400, 100, 20, 200, 0x555555);
-          this.physics.add.existing(topWall, true);
-          walls.add(topWall);
-          const bottomWall = this.add.rectangle(400, 500, 20, 200, 0x555555);
-          this.physics.add.existing(bottomWall, true);
-          walls.add(bottomWall);
-
-          // --- NEW: THE MEETING POD VISUALS ---
-          // Draw a yellow square on the floor in the left room (Meeting Room zone)
-          this.meetingPod = this.add.rectangle(200, 300, 150, 150, 0xffff00, 0.3); // Yellow, 30% opacity
-          this.physics.add.existing(this.meetingPod, true); // Make it a static body so we can detect it
-          
-          // Add a floating text label
-          this.add.text(125, 200, '📍 Meeting Pod\nWalk here & press E', { color: '#00ff00', align: 'center' });
-
-          // Track if we are currently inside the pod to prevent spamming React with updates
-          this.wasInPod = false;
-
           try {
-            this.room = await this.client.joinOrCreate('office');
-            this.add.text(10, 30, '✅ Connected to Colyseus!', { color: '#00ff00' });
-
+            this.room = await this.colyseus.joinOrCreate('office');
+            
             this.room.state.players.onAdd((player: any, sessionId: string) => {
               const isMe = sessionId === this.room.sessionId;
               const color = isMe ? 0x00a8ff : 0xe84118;
               const startX = player.x || 400;
               const startY = player.y || 300;
 
-              const sprite = this.add.rectangle(startX, startY, 40, 40, color);
+              const sprite = this.add.rectangle(startX, startY, 24, 24, color);
               this.physics.add.existing(sprite);
               this.playerSprites[sessionId] = sprite;
 
               if (isMe) {
                 this.myPlayer = sprite;
                 this.cursors = this.input.keyboard.createCursorKeys();
-                this.add.text(10, 50, '🎮 You are the BLUE box.', { color: '#00a8ff' });
-                this.physics.add.collider(this.myPlayer, walls);
+                
+                // Block the player from walking through the walls group we drew!
+                this.physics.add.collider(this.myPlayer, this.wallsGroup); 
               }
 
               let lastZone = "";
@@ -92,7 +134,7 @@ const Game: React.FC<GameProps> = ({ onZoneChange, onPodChange }) => {
             });
 
           } catch (e) {
-            console.error(e);
+            console.error("Colyseus Connection Error:", e);
           }
         },
         update: function () {
@@ -110,30 +152,52 @@ const Game: React.FC<GameProps> = ({ onZoneChange, onPodChange }) => {
           if (this.cursors.down.isDown) { body.setVelocityY(speed); moved = true; }
 
           if (moved) {
-            this.room.send('move', { x: this.myPlayer.x, y: this.myPlayer.y });
+            this.room?.send('move', { x: this.myPlayer.x, y: this.myPlayer.y });
           }
 
-          // --- NEW: POD OVERLAP DETECTION ---
-          // Check if the player's box overlaps with the yellow meeting pod box
-          const isOverlapping = Phaser.Geom.Intersects.RectangleToRectangle(
-            this.myPlayer.getBounds(),
-            this.meetingPod.getBounds()
-          );
+          let isOverlappingAny = false;
+          this.meetPodBoxes.forEach((podBox: Phaser.GameObjects.Rectangle) => {
+            if (Phaser.Geom.Intersects.RectangleToRectangle(this.myPlayer.getBounds(), podBox.getBounds())) {
+              isOverlappingAny = true;
+            }
+          });
 
-          // Only tell React if the state actually changed (entered or exited the square)
-          if (isOverlapping && !this.wasInPod) {
+          if (isOverlappingAny && !this.wasInPod) {
             this.wasInPod = true;
-            onPodChange(true); // Tell React we stepped ON the pod
-          } else if (!isOverlapping && this.wasInPod) {
+            onPodChange(true);
+          } else if (!isOverlappingAny && this.wasInPod) {
             this.wasInPod = false;
-            onPodChange(false); // Tell React we stepped OFF the pod
+            onPodChange(false);
+          }
+
+          // Check Vault Overlap
+          let isOverlappingVault = false;
+          this.vaultBoxes.forEach((vaultBox: Phaser.GameObjects.Rectangle) => {
+            if (Phaser.Geom.Intersects.RectangleToRectangle(this.myPlayer.getBounds(), vaultBox.getBounds())) {
+              isOverlappingVault = true;
+            }
+          });
+
+          if (isOverlappingVault && !this.wasInVault) {
+            this.wasInVault = true;
+            onVaultChange(true);
+          } else if (!isOverlappingVault && this.wasInVault) {
+            this.wasInVault = false;
+            onVaultChange(false);
           }
         }
       }
     };
 
     phaserGame.current = new Phaser.Game(config);
-    return () => phaserGame.current?.destroy(true);
+    
+    return () => {
+      const scene = phaserGame.current?.scene.scenes[0] as any;
+      if (scene?.room) {
+        scene.room.leave();
+      }
+      phaserGame.current?.destroy(true);
+    };
   }, []);
 
   return <div ref={gameRef} />
